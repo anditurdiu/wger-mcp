@@ -1,6 +1,7 @@
 /**
  * MCP tool for adding exercises to workout routines
- * Requires authentication and creates slot entries with specified parameters
+ * Fix: queries existing slots before creating a new one to get the correct order,
+ * preventing all slots from being created with order=1.
  */
 
 import { Tool } from '@modelcontextprotocol/sdk/types.js';
@@ -19,9 +20,6 @@ import {
   WeightConfigSchema,
 } from '../schemas/api';
 
-/**
- * MCP tool definition for add_exercise_to_routine
- */
 export const addExerciseToRoutineTool: Tool = {
   name: 'add_exercise_to_routine',
   description:
@@ -69,54 +67,34 @@ export const addExerciseToRoutineTool: Tool = {
   },
 };
 
-/**
- * Handler for add_exercise_to_routine tool
- * Adds an exercise to a routine by creating/finding day, slot, and slot entry with configs
- *
- * @param args - Parameters for adding the exercise
- * @returns Created slot entry with ID
- * @throws AuthenticationError if user is not authenticated
- * @throws ValidationError if input validation fails
- * @throws ApiError if the wger API request fails
- */
 export async function addExerciseToRoutineHandler(
   args: Record<string, unknown>
 ): Promise<SlotEntry & { setsConfigId?: number; repsConfigId?: number; weightConfigId?: number }> {
   logger.info('Executing add_exercise_to_routine tool');
 
-  // Validate authentication
   if (!authManager.hasCredentials()) {
-    throw new AuthenticationError(
-      'Authentication required to add exercises. Please set WGER_API_KEY or WGER_USERNAME and WGER_PASSWORD environment variables.'
-    );
+    throw new AuthenticationError('Authentication required to add exercises.');
   }
 
-  // Validate input
   let validatedInput: AddExerciseToRoutineInput;
   try {
     validatedInput = AddExerciseToRoutineSchema.parse(args);
   } catch (error) {
-    logger.warn('Input validation failed for add_exercise_to_routine', { args });
     throw new ValidationError('Invalid input for add_exercise_to_routine', error);
   }
 
   const { routineId, exerciseId, sets, reps, weight, dayName, comment } = validatedInput;
 
-  logger.debug('Adding exercise to routine', { routineId, exerciseId, sets, reps, weight });
-
   try {
-    // Ensure we have a valid authentication token
     await authManager.getToken();
 
-    // Step 1: Find or create a day for this routine
+    // Step 1: Find or create a day
     const dayNameToUse = dayName || 'Workout Day';
     let day: Day;
 
-    // Try to find existing day
     const daysResponse = await wgerClient.get<{ results: unknown[] }>('/day/', {
       params: { routine: routineId },
     });
-
     const existingDays = daysResponse.results
       .map((d) => DaySchema.parse(d))
       .filter((d) => d.routine === routineId);
@@ -126,7 +104,6 @@ export async function addExerciseToRoutineHandler(
       day = existingDay;
       logger.debug(`Using existing day: ${day.id}`);
     } else {
-      // Create new day
       const dayResponse = await wgerClient.post<unknown>('/day/', {
         routine: routineId,
         type: 'custom',
@@ -138,15 +115,23 @@ export async function addExerciseToRoutineHandler(
       logger.debug(`Created new day: ${day.id}`);
     }
 
-    // Step 2: Create a slot for this day
+    // Step 2: Query existing slots to determine correct order
+    // Fix: always append, never hardcode order=1
+    const slotsResponse = await wgerClient.get<{ results: unknown[] }>('/slot/', {
+      params: { day: day.id },
+    });
+    const existingSlots = slotsResponse.results || [];
+    const slotOrder = existingSlots.length + 1;
+
+    // Step 3: Create a slot at the correct order
     const slotResponse = await wgerClient.post<unknown>('/slot/', {
       day: day.id,
-      order: 1,
+      order: slotOrder,
     });
     const slot = SlotSchema.parse(slotResponse);
-    logger.debug(`Created slot: ${slot.id}`);
+    logger.debug(`Created slot: ${slot.id} at order ${slotOrder}`);
 
-    // Step 3: Create slot entry (link exercise to slot)
+    // Step 4: Create slot entry
     const slotEntryResponse = await wgerClient.post<unknown>('/slot-entry/', {
       slot: slot.id,
       exercise: exerciseId,
@@ -156,26 +141,24 @@ export async function addExerciseToRoutineHandler(
     const slotEntry = SlotEntrySchema.parse(slotEntryResponse);
     logger.debug(`Created slot entry: ${slotEntry.id}`);
 
-    // Step 4: Create sets config
+    // Step 5: Create sets config
     const setsConfigResponse = await wgerClient.post<unknown>('/sets-config/', {
       slot_entry: slotEntry.id,
       iteration: 1,
       value: sets,
     });
     const setsConfig = SetsConfigSchema.parse(setsConfigResponse);
-    logger.debug(`Created sets config: ${setsConfig.id}`);
 
-    // Step 5: Create repetitions config
+    // Step 6: Create reps config
     const repsConfigResponse = await wgerClient.post<unknown>('/repetitions-config/', {
       slot_entry: slotEntry.id,
       iteration: 1,
       value: reps,
     });
     const repsConfig = RepetitionsConfigSchema.parse(repsConfigResponse);
-    logger.debug(`Created reps config: ${repsConfig.id}`);
 
-    // Step 6: Create weight config (if provided)
-    let weightConfig;
+    // Step 7: Create weight config (if provided)
+    let weightConfig: ReturnType<typeof WeightConfigSchema.parse> | undefined;
     if (weight !== undefined) {
       const weightConfigResponse = await wgerClient.post<unknown>('/weight-config/', {
         slot_entry: slotEntry.id,
@@ -183,7 +166,6 @@ export async function addExerciseToRoutineHandler(
         value: weight.toString(),
       });
       weightConfig = WeightConfigSchema.parse(weightConfigResponse);
-      logger.debug(`Created weight config: ${weightConfig.id}`);
     }
 
     logger.info('Successfully added exercise to routine', {

@@ -41,6 +41,7 @@ import {
   updateExerciseInRoutineHandler,
 } from './tools/update-exercise';
 import { deleteSlotTool, deleteSlotHandler } from './tools/delete-slot';
+import { getWorkoutLogsTool, getWorkoutLogsHandler } from './tools/get-workout-logs';
 
 // Import diagnostic tool
 import { diagnoseTool, diagnoseHandler } from './tools/diagnose';
@@ -120,6 +121,7 @@ export class WgerMCPServer {
 
       try {
         const args = (request.params.arguments as Record<string, unknown>) || {};
+        console.error("RAW ARGS:", JSON.stringify(args)); console.error("TOOL:", toolName);
         logger.debug(`Executing tool: ${toolName}`, { args });
 
         const result = await tool.handler(args);
@@ -221,6 +223,9 @@ export function createServer(): WgerMCPServer {
   server.registerTool(deleteDayTool, deleteDayHandler);
   server.registerTool(updateExerciseInRoutineTool, updateExerciseInRoutineHandler);
   server.registerTool(deleteSlotTool, deleteSlotHandler);
+
+  // Register workout logs tool
+  server.registerTool(getWorkoutLogsTool, getWorkoutLogsHandler);
 
   // Register diagnostic tool
   server.registerTool(diagnoseTool, diagnoseHandler);
