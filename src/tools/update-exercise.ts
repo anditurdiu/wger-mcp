@@ -52,8 +52,9 @@ export async function updateExerciseInRoutineHandler(args: Record<string, unknow
   // returns results that include configs from other slot entries.
 
   if (input.sets !== undefined) {
+    // slot_entry filter is ignored by wger API — fetch all with high limit and filter client-side
     const res = await wgerClient.get<{ results: SetsConfig[] }>('/sets-config/', {
-      params: { slot_entry: input.slotEntryId },
+      params: { limit: 200 },
     });
     const existing = res.results.find((r) => r.slot_entry === input.slotEntryId);
     if (existing) {
@@ -70,8 +71,9 @@ export async function updateExerciseInRoutineHandler(args: Record<string, unknow
   }
 
   if (input.reps !== undefined) {
+    // slot_entry filter is ignored by wger API — fetch all with high limit and filter client-side
     const res = await wgerClient.get<{ results: RepetitionsConfig[] }>('/repetitions-config/', {
-      params: { slot_entry: input.slotEntryId },
+      params: { limit: 200 },
     });
     const existing = res.results.find((r) => r.slot_entry === input.slotEntryId);
     if (existing) {
@@ -88,8 +90,9 @@ export async function updateExerciseInRoutineHandler(args: Record<string, unknow
   }
 
   if (input.weight !== undefined) {
+    // slot_entry filter is ignored by wger API — fetch all with high limit and filter client-side
     const res = await wgerClient.get<{ results: WeightConfig[] }>('/weight-config/', {
-      params: { slot_entry: input.slotEntryId },
+      params: { limit: 200 },
     });
     const existing = res.results.find((r) => r.slot_entry === input.slotEntryId);
     if (existing) {
